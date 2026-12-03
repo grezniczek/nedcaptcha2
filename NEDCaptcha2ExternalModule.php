@@ -39,6 +39,7 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 	private $active = false;
 	private $suppress_calculation_emitter = false;
 	private $public_survey_hash = null;
+	private $owned_frame_key = null;
 	private $accepted_submission_key = null;
 	private $pending_capture = null;
 	private $reupload_recovery = false;
@@ -66,37 +67,6 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 		$is_public = $context['participant_email'] === null && $context['form_name'] === $Proj->firstForm
 			&& $Proj->isFirstEventIdInArm($context['event_id']);
 		$this->public_survey_hash = $is_public ? $sh : null;
-
-		// Load previous state (if any)
-		$client_key = $_POST[self::CLIENT_KEY] ?? null;
-		if (!is_string($client_key) || !preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iD', $client_key)) {
-			$client_key = \Crypto::getGuid();
-		}
-		$store_key = self::STORE_KEY."{$sh}_{$client_key}";
-		$cutoff = time() - self::CAPTCHA_EXPIRATION * 60;
-		foreach ($_SESSION[self::CHALLENGE_SESSION_KEY] ?? [] as $key => $issued_at) {
-			if ($issued_at < $cutoff) unset($_SESSION[self::CHALLENGE_SESSION_KEY][$key]);
-		}
-		foreach ($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY] ?? [] as $key => $submission) {
-			if ($submission['created_at'] < $cutoff) unset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$key]);
-		}
-		$owned = isset($_SESSION[self::CHALLENGE_SESSION_KEY][$store_key]);
-		$stored = ["expected" => null, "passed" => false];
-		if (!$owned) {
-			$previous_store_key = $store_key;
-			$client_key = \Crypto::getGuid();
-			$store_key = self::STORE_KEY."{$sh}_{$client_key}";
-			// A pending submission in this browser's session survives proof rotation.
-			if (isset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$previous_store_key])) {
-				$submission = $_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$previous_store_key];
-				unset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$previous_store_key]);
-				$_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$store_key] = $submission;
-			}
-		}
-		if ($owned) {
-			$result = $this->framework->queryLogs("SELECT expected, passed, type, capture_field, capture_response WHERE message = ?", $store_key);
-			$stored = $result->fetch_assoc() ?? $stored;
-		}
 
 		// Prepare context
 		$instrument = $context["instrument"] = $context["form_name"]; // Rename and augment for use in ActionTagHelper
@@ -146,14 +116,41 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 			// AT_CUSTOMEMBED will be considered later
 		], function($v) { return !empty($v); });
 		$session_passed = $is_public && isset($tagged[self::AT_SETUP]) && $this->validateSolvedSession($project_id, $sh);
+		if ($returning || $verified_continuation || !$is_public || !isset($tagged[self::AT_SETUP])) {
+			$this->prepareSurveyFields($Proj, $instrument, $tagged);
+			return;
+		}
 
-		if ($returning || $verified_continuation || $stored["passed"] || $session_passed || !$is_public || !isset($tagged[self::AT_SETUP])) {
-			if ($owned && $stored['passed'] && $is_public && !$returning && !$verified_continuation && isset($tagged[self::AT_SETUP])) {
+		// Load the state of the challenge submitted with this form.
+		$client_key = $_POST[self::CLIENT_KEY] ?? null;
+		$frame_key = EmbeddedChallenge::isKey($client_key);
+		if (!$frame_key && (!is_string($client_key) || !preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iD', $client_key))) {
+			$client_key = \Crypto::getGuid();
+		}
+		$prefix = self::STORE_KEY . "{$sh}_";
+		$store_key = $prefix . $client_key;
+		$cutoff = time() - self::CAPTCHA_EXPIRATION * 60;
+		foreach ($_SESSION[self::CHALLENGE_SESSION_KEY] ?? [] as $key => $issued_at) {
+			if ($issued_at < $cutoff) unset($_SESSION[self::CHALLENGE_SESSION_KEY][$key]);
+		}
+		foreach ($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY] ?? [] as $key => $submission) {
+			if ($submission['created_at'] < $cutoff) unset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$key]);
+		}
+		$session_owned = isset($_SESSION[self::CHALLENGE_SESSION_KEY][$store_key]);
+		$fields = "expected, passed, type, capture_field, capture_response";
+		$stored = null;
+		if ($frame_key) {
+			$stored = EmbeddedChallenge::load($this->framework, $project_id, $client_key, $store_key, $fields, $session_owned);
+			if ($stored !== null) $this->owned_frame_key = $client_key;
+		}
+		elseif ($session_owned) {
+			$stored = $this->framework->queryLogs("SELECT $fields WHERE message = ?", $store_key)->fetch_assoc();
+		}
+		if (!empty($stored['passed']) || $session_passed) {
+			if (!empty($stored['passed'])) {
 				$this->restorePendingSubmission($store_key, $Proj, $instrument, $tagged, $client_key);
 				$this->acceptSubmission($store_key, $stored, $Proj, $tagged);
 			}
-			// We are outside any context where the CAPTCHA should be shown
-			// Remove the fields
 			$this->prepareSurveyFields($Proj, $instrument, $tagged);
 			return;
 		}
@@ -171,6 +168,29 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 			return;
 		}
 		$this->active = true;
+
+		$frame_metadata = [];
+		$lost_ownership = !$session_owned && $stored === null && (isset($_POST[self::CLIENT_KEY]) || isset($_POST[$captcha_field]));
+		if ($stored === null && (!$session_owned || $frame_key)) {
+			$previous_store_key = $store_key;
+			// Fetch Metadata selects the transport only. Authorization uses the returned secret.
+			if (($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '') === 'iframe' && $this->isHttpsRequest() && !headers_sent()) {
+				$client_key = 'f-' . bin2hex(random_bytes(16));
+				$frame_metadata = EmbeddedChallenge::issue($client_key, self::CAPTCHA_EXPIRATION * 60);
+			}
+			else {
+				$client_key = \Crypto::getGuid();
+			}
+			$store_key = $prefix . $client_key;
+			if (isset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$previous_store_key])) {
+				$_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$store_key] = $_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$previous_store_key];
+				unset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$previous_store_key]);
+			}
+		}
+		elseif ($frame_key) {
+			$frame_metadata = ['frame_owner' => $stored['frame_owner'], 'frame_issued' => $stored['frame_issued']];
+		}
+		$stored = $stored ?? ["expected" => null, "passed" => false];
 
 		// Validate and/or generate the CAPTCHA
 		// Get response
@@ -225,7 +245,7 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 			"type" => $captcha->type,
 			"capture_field" => $passed && $params['capture'] ? $captcha_field : null,
 			"capture_response" => $passed && $params['capture'] ? $response : null,
-		];
+		] + $frame_metadata;
 		$this->framework->removeLogs("message = ?", $store_key);
 		$this->framework->log($store_key, $stored);
 
@@ -241,12 +261,25 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 				$this->active = false;
 				return;
 			}
+			if ($frame_key && !$session_owned) {
+				if ($total_pages > 1) {
+					$this->addEmbeddedSurveyLink($sh, 'REDCap may ask for a return code after the first page in this embedded survey. Open the survey in a new tab before entering answers. ');
+				}
+				else {
+					foreach (array_keys($Proj->forms[$instrument]['fields']) as $field) {
+						if (($Proj->metadata[$field]['element_type'] ?? '') === 'file') {
+							$this->addEmbeddedSurveyLink($sh, 'File uploads in this survey need a REDCap session. To upload a file, open the survey in a new tab before entering answers. ');
+							break;
+						}
+					}
+				}
+			}
 			// Trick REDCap into showing the survey instructions
 			$_SERVER["REQUEST_METHOD"] = "GET";
 			// Clear all warnings
 			$this->warnings = [];
 			// Carry the browser-bound proof into the first real survey submission.
-			$this->scripts_regular[] = "$('<input>', {type: 'hidden', name: " . self::encodeJavascriptValue(self::CLIENT_KEY) . "}).val(" . self::encodeJavascriptValue($client_key) . ").appendTo('form#form');";
+			$this->scripts_regular[] = $this->clientKeyInputScript($client_key);
 			if ($params["debug"]) {
 				$this->scripts_top[] = "console.log('nedCAPTCHA 2: CAPTCHA passed.');";
 				if ($params["capture"]) {
@@ -256,11 +289,19 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 			return;
 		}
 
-		// Add client key to form
-		if (isset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$store_key])) {
-			$this->scripts_regular[] = "$('form#form').before($('<div>', {class: 'alert alert-info', role: 'status'}).text('Your answers have been kept temporarily. Complete the CAPTCHA again to continue your submission.'));";
+		$has_pending = isset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$store_key]);
+		if ($lost_ownership) {
+			$message = $has_pending
+				? 'Your survey session was interrupted. You may need to enter your answers again. '
+				: 'This embedded survey could not keep your CAPTCHA session. ';
+			$this->addEmbeddedSurveyLink($sh, $message);
 		}
-		$this->scripts_delayed[] = "$('<input>', {type: 'hidden', name: " . self::encodeJavascriptValue(self::CLIENT_KEY) . "}).val(" . self::encodeJavascriptValue($client_key) . ").insertAfter($('input[name=\"redcap_csrf_token\"]'));";
+		if ($has_pending) {
+			// A browser that lost its native session may also lose this new recovery buffer.
+			$condition = $lost_ownership ? 'window.self === window.top' : 'true';
+			$this->scripts_regular[] = "if ($condition) $('form#form').before($('<div>', {class: 'alert alert-info', role: 'status'}).text('Your answers have been kept temporarily. Complete the CAPTCHA again to continue your submission.'));";
+		}
+		$this->scripts_delayed[] = $this->clientKeyInputScript($client_key);
 
 		// Setup the CAPTCHA for display
 		if ($params["type"] == "math") {
@@ -425,6 +466,10 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 	private function consumeProof($store_key) {
 		// A completed first submission cannot be replayed to create another response.
 		$this->framework->removeLogs('message = ?', $store_key);
+		if ($this->owned_frame_key !== null) {
+			if (!headers_sent()) EmbeddedChallenge::setCookie($this->owned_frame_key, '', 0);
+			$this->owned_frame_key = null;
+		}
 		unset($_SESSION[self::CHALLENGE_SESSION_KEY][$store_key]);
 		unset($_SESSION[self::PENDING_SUBMISSION_SESSION_KEY][$store_key]);
 		$this->accepted_submission_key = null;
@@ -468,6 +513,10 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 	}
 
 	function redcap_survey_page($project_id, $record, $instrument, $event_id, $group_id, $survey_hash, $response_id, $repeat_instance = 1)  {
+		// Native validation can redisplay the first form before a successful save.
+		if (!$this->active && $this->owned_frame_key !== null && !$this->reupload_recovery && $survey_hash === $this->public_survey_hash) {
+			print \RCView::script($this->clientKeyInputScript($this->owned_frame_key), true);
+		}
 		// Native prefill can have a tentative record ID without saving a response.
 		if ($this->reupload_recovery && $survey_hash === $this->public_survey_hash) {
 			print \RCView::script(join("\n", $this->scripts_regular), true);
@@ -655,6 +704,24 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 
 	#region Private Methods
 
+	private function clientKeyInputScript($key) {
+		$name = self::encodeJavascriptValue(self::CLIENT_KEY);
+		$value = self::encodeJavascriptValue($key);
+		return "$('<input>', {type: 'hidden', name: $name}).val($value).appendTo('form#form');";
+	}
+
+	private function addEmbeddedSurveyLink($hash, $message) {
+		$base = defined('APP_PATH_SURVEY_FULL') ? APP_PATH_SURVEY_FULL : '';
+		$url = self::encodeJavascriptValue($base . '?s=' . rawurlencode($hash));
+		$text = self::encodeJavascriptValue($message);
+		$this->scripts_regular[] = "if (window.self !== window.top) {
+			const notice = $('<div>', {class: 'alert alert-warning', role: 'alert'}).text($text);
+			$('<a>', {href: $url, target: '_blank', rel: 'noopener noreferrer'})
+				.text('Open survey in a new tab').appendTo(notice);
+			$('form#form').before(notice);
+		}";
+	}
+
 	private function prepareSurveyFields($project, $instrument, $tagged) {
 		$fields = &$project->forms[$instrument]['fields'];
 		foreach (array_merge($this->nedcaptcha_fields, array_keys($tagged[self::AT_CUSTOMEMBED] ?? [])) as $field) {
@@ -839,6 +906,8 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 
 	private function acceptSubmission($store_key, $stored, $project, $tagged) {
 		if (!isset($_POST['submit-action'])) return;
+		// REDCap may serialize the native submission for a private-link redirect.
+		if ($this->owned_frame_key !== null) unset($_POST[self::CLIENT_KEY]);
 		// REDCap omits the save hook when a Stop Action discards a fresh response.
 		if (isset($_GET['__stopaction'], $_GET['__endsurvey']) && $this->discardsStoppedResponse($project)) {
 			$this->consumeProof($store_key);

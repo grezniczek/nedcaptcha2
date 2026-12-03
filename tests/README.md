@@ -8,6 +8,8 @@ Install JavaScript test dependencies with `npm ci`, then run `npm test`. PHP wit
 
 The suite covers editor saves and notices, in-memory survey-hook requests, invalid-configuration recovery and editor repair, and text-math fallback with image creation disabled, including a final fallback when random-number generation is disabled. Invalid-configuration checks verify that incorrect answers remain blocked, correct math answers unlock the survey, and explicit disabled mode remains available. Pagination regressions cover discovery in the first and later sections with pagination enabled or disabled, helper fields across sections on single-page surveys, separate/shared CAPTCHA sections, Next/Previous, validation redisplay, Save & Return from either page, return-code continuation, optional response capture, repeating instances, and capture failures.
 
+The iframe hook regression exercises ownership after native session loss, incorrect and correct answers, browser and survey isolation, the standalone fallback, expiry from original issuance, first-save consumption, and validation redisplay.
+
 Editor load checks cover design-rights and draft-mode failures, rejected requests, malformed/legacy replies, text-safe messages, duplicate opens during a pending load, closing and reopening after a failure, and editing valid settings accompanied by warnings.
 
 Run `php tests/rendering.php` separately to verify image generation with every PHP diagnostic, including precision-loss deprecations, treated as an error. These checks decode the generated PNGs and verify nonblank content, dimensions, unchanged challenge types, and reused answers. They cover simple/complex math images and distorted images at every allowed length, angle variation, size variation, and noise density.
@@ -45,3 +47,9 @@ Each recovery check opened a public survey link in a fresh browser profile with 
 | Save after recovery, arm 1 | The browser displayed the default thank-you page in the first check and the configured Stop Action acknowledgement in the final check. | Synthetic records 15 and 16 both contained the exact verified answer in `nc2_resp`, the stop choice `yn = 0`, and `form_1_complete = 2`. Both public responses had completion timestamps. Record 14 from the original run had the same stop choice and status with an empty `nc2_resp`. |
 
 The original single-arm setup, math CAPTCHA annotation, and Stop Action settings were restored. Records 14–16 remain in PID 355 for inspection.
+
+## Cross-site iframe validation, December 3, 2026
+
+Chromium loaded the public survey in disposable local project 562 under a different HTTPS site. The native survey cookie was absent from the CAPTCHA and first survey POSTs. The module issued a Secure, HttpOnly cookie with a browser partition key. A correct answer opened the survey. REDCap saved the verified answer and the first page’s field values. Clearing the module cookie before the CAPTCHA POST kept the form gated and displayed the canonical standalone public link.
+
+The paginated survey then redirected to REDCap’s return-code screen. Removing the consumed module key from the native POST also produced this result. The module offers the standalone link before respondents enter data on a multi-page survey with this session restriction. This test created synthetic records 68–70. File uploads and Save & Return inside a sessionless iframe were not verified end to end.

@@ -33,6 +33,7 @@ namespace {
         public function getJavascriptModuleObjectName() { return 'surveyModule'; }
         public function escape($value) { return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
         public function queryLogs($sql, $key) { return new SurveyResult(self::$logs[$key] ?? null); }
+        public function getQueryLogsSql($sql) { return $sql; }
         public function removeLogs($sql, $key) { unset(self::$logs[$key]); }
         public function log($key, $data) { self::$logs[$key] = $data; }
     }

@@ -21,7 +21,7 @@ When the module is enabled in a project and an instrument's first public survey 
 
 In longitudinal projects, the CAPTCHA applies to the public link for each eligible arm. Each link has its own challenge proof. Individual participant links remain under REDCap’s control.
 
-The module stores transient CAPTCHA state in the External Modules log and binds each challenge to the browser's REDCap survey session. Challenge proof expires 120 minutes after issuance; an hourly cron removes expired log entries. CAPTCHA responses are not saved to the project data unless the **Capture response** option is enabled.
+The module stores transient CAPTCHA state in the External Modules log and binds each challenge to the browser. Standalone surveys use the REDCap survey session. In an HTTPS iframe the module also issues a short-lived, partitioned, HttpOnly cookie for that individual challenge. Challenge proof expires 120 minutes after issuance; an hourly cron removes expired log entries. CAPTCHA responses are not saved to the project data unless the **Capture response** option is enabled.
 
 ![Screenshot](images/nedcaptcha.png)
 
@@ -31,7 +31,7 @@ The custom challenge type can also be used as lightweight public-survey password
 
 - REDCap 15.5.0 or newer.
 - REDCap External Modules Framework 16 or newer.
-- Browser cookies that allow REDCap's survey session to persist across requests.
+- A persistent REDCap survey session, or for the CAPTCHA in an HTTPS iframe, a browser that sends the module’s challenge cookie. Browsers identify iframe navigations via the Fetch Metadata request headers.
 - PHP GD with FreeType support for image rendering. If image rendering is unavailable, the module uses a plain-text math puzzle.
 
 ## Installation
@@ -230,6 +230,7 @@ The demo project also includes custom challenge-response pairs. To try them, cli
 - Custom challenges and responses must be nonblank strings. The survey skips invalid pairs and falls back to math if none remain. Invalid colors use the default for that color and produce a warning.
 - Unparseable action-tag parameters and missing or invalid CAPTCHA types fall back to a math challenge, with a diagnostic warning. Disabling protection requires the explicit configuration `"type": "none"`. The editor opens recognizable malformed assignments with math defaults and replaces the whole value on Update. If unfinished quotes or surrounding notes make the end of the assignment unclear, correct it in the field annotation; the editor explains the problem and leaves the annotation intact. Invalid editor submissions are rejected without changing metadata.
 - If CAPTCHA generation or image rendering fails, the module falls back to a plain-text math puzzle so that respondents can still reach the survey.
+- An iframe respondent who loses both forms of CAPTCHA ownership sees an **Open survey in a new tab** link. The challenge cookie expires after two hours and carries no survey answers. REDCap features that need its own session, including some multi-page redirects, native upload handling, and temporary submission recovery, still depend on that session. For a multi-page survey or file upload, respondents can use the offered standalone link before entering answers if the embedded survey cannot retain the REDCap session.
 - Solved CAPTCHA sessions are disabled by default. When disabled, opening the same public survey in a new tab requires solving the CAPTCHA again.
 - When solved CAPTCHA sessions are enabled, the solved state is stored as an opaque browser cookie backed by server-side session metadata. It applies only to the same browser and the same project public survey.
 

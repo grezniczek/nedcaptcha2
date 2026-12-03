@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added browser-bound CAPTCHA verification in HTTPS iframes using a per-challenge partitioned cookie. Embedded surveys now offer a standalone link when browser storage is unavailable or native REDCap session features may be needed.
+
 ## 1.1.4
 
 - Fixed configuration saves for bare `@NEDCAPTCHA` tags and retained the default math challenge.
