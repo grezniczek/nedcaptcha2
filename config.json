@@ -53,6 +53,11 @@
             "super-users-only": true
         },
         {
+            "key": "allow-iframe-embedding",
+            "name": "Allow iframe embedding (use a one-time form proof for public survey CAPTCHAs when browser cookies are unavailable)",
+            "type": "checkbox"
+        },
+        {
             "key": "allow-sessions",
             "name": "Allow solved CAPTCHA sessions",
             "type": "checkbox"

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added browser-bound CAPTCHA verification in HTTPS iframes using a per-challenge partitioned cookie. Embedded surveys now offer a standalone link when browser storage is unavailable or native REDCap session features may be needed.
+- Added a project option for cookie-free CAPTCHA verification in HTTPS iframes. The form proof expires and is consumed on the first successful survey save.
 
 ## 1.1.4
 
