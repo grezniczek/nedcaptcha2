@@ -48,6 +48,7 @@ function formInputs($script) {
 
 $_SERVER['HTTPS'] = 'on';
 unset($_SERVER['HTTP_SEC_FETCH_DEST']);
+Project::$headers = ['normal' => 'Second page'];
 
 $module = statelessRequest();
 $form = formInputs(implode(' ', property($module, 'scripts_delayed')));
@@ -76,7 +77,9 @@ check(SurveyFramework::$logs[$key]['frame_issued'] === $originalIssue, 'Wrong an
 $form = formInputs(implode(' ', property($module, 'scripts_delayed')));
 $module = statelessRequest($form + ['captcha' => (string)SurveyFramework::$logs[$key]['expected']]);
 check(isset($GLOBALS['Proj']->metadata['normal']) && SurveyFramework::$logs[$key]['passed'] && $_POST === [], 'Correct answer did not unlock the survey');
-$solved = formInputs(implode(' ', property($module, 'scripts_regular')));
+$solvedScript = implode(' ', property($module, 'scripts_regular'));
+check(!str_contains($solvedScript, 'Open survey in a new tab'), 'Pagination alone produced a standalone link');
+$solved = formInputs($solvedScript);
 check($solved[Module::CLIENT_KEY] === $form[Module::CLIENT_KEY] && $solved[Module::FRAME_PROOF] !== $form[Module::FRAME_PROOF], 'Solving did not rotate the form secret');
 check(SurveyFramework::$logs[$key]['frame_issued'] === $originalIssue, 'Correct answer extended expiry');
 
@@ -99,6 +102,8 @@ SurveyFramework::$logs[$key] = [
 ];
 statelessRequest($solved + $submission);
 check($_POST === [] && !isset($GLOBALS['Proj']->metadata['normal']), 'Expired proof was accepted');
+
+Project::$headers = [];
 
 // A standalone form uses the native session even with the project option enabled.
 $module = statelessRequest();

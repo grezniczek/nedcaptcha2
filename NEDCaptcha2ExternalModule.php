@@ -266,16 +266,11 @@ class NEDCaptcha2ExternalModule extends AbstractExternalModule {
 				$this->active = false;
 				return;
 			}
-			if ($this->submitted_frame !== null && !$session_owned) {
-				if ($total_pages > 1) {
-					$this->addEmbeddedSurveyLink($sh, 'REDCap may ask for a return code after the first page in this embedded survey. Open the survey in a new tab before entering answers. ');
-				}
-				else {
-					foreach (array_keys($Proj->forms[$instrument]['fields']) as $field) {
-						if (($Proj->metadata[$field]['element_type'] ?? '') === 'file') {
-							$this->addEmbeddedSurveyLink($sh, 'File uploads in this survey need a REDCap session. To upload a file, open the survey in a new tab before entering answers. ');
-							break;
-						}
+			if ($this->submitted_frame !== null && !$session_owned && $total_pages === 1) {
+				foreach (array_keys($Proj->forms[$instrument]['fields']) as $field) {
+					if (($Proj->metadata[$field]['element_type'] ?? '') === 'file') {
+						$this->addEmbeddedSurveyLink($sh, 'File uploads in this survey need a REDCap session. To upload a file, open the survey in a new tab before entering answers. ');
+						break;
 					}
 				}
 			}

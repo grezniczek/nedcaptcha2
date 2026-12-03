@@ -223,7 +223,7 @@ The demo project also includes custom challenge-response pairs. To try them, cli
 
 For a public survey embedded on another site, enable **Allow iframe embedding** in the project’s nedCAPTCHA 2 settings. The CAPTCHA form carries an expiring proof in its POST body. The module replaces the proof after verifying the answer and consumes the new proof on the first successful survey save. This allows verification when the browser blocks third-party cookies. Anyone who obtains a copy of the solved form proof can use it before it expires or is consumed. The option is off by default. Standalone forms use the REDCap survey session.
 
-REDCap still needs its survey session for features such as some multi-page redirects, native file uploads, and recovery of temporarily buffered answers. The survey offers an **Open survey in a new tab** link if a proof is lost or the survey is paginated or contains a file field and the REDCap session is unavailable.
+Some REDCap operations, including native file uploads and recovery of temporarily buffered answers, require a survey session. The module offers an **Open survey in a new tab** link when it loses the CAPTCHA proof or when a single-page survey contains a file field and the REDCap session is unavailable. REDCap’s own redirect from the first survey page can also depend on a session, including on projects with nedCAPTCHA 2 disabled.
 
 ## Notes and Limitations
 

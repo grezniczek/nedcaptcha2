@@ -52,8 +52,10 @@ The original single-arm setup, math CAPTCHA annotation, and Stop Action settings
 
 Chromium loaded the public survey in disposable local project 562 under a different HTTPS site. The native survey cookie was absent from the CAPTCHA and first survey POSTs. The module issued a Secure, HttpOnly cookie with a browser partition key. A correct answer opened the survey. REDCap saved the verified answer and the first page’s field values. Clearing the module cookie before the CAPTCHA POST kept the form gated and displayed the canonical standalone public link.
 
-The paginated survey then redirected to REDCap’s return-code screen. Removing the consumed module key from the native POST also produced this result. The module offers the standalone link before respondents enter data on a multi-page survey with this session restriction. This test created synthetic records 68–70. File uploads and Save & Return inside a sessionless iframe were not verified end to end.
+The paginated survey then redirected to REDCap’s return-code screen. Removing the consumed module key from the native POST also produced this result. That version of the module offered the standalone link before respondents entered data. This test created synthetic records 68–70. File uploads and Save & Return inside a sessionless iframe were not verified end to end.
 
 ## Cookie-free iframe verification, December 3, 2026
 
 On the local REDCap 17.6.6 development instance, a correct answer to the rendered math challenge advanced project 355 to the survey form. The HTTP requests sent no cookies, and the form received a fresh proof and a standalone link for the native file upload. A DOM fixture executed the scripts from both live pages and confirmed that they attach the form proof only inside a frame. The first-save and replay checks ran in the automated hook fixture.
+
+With nedCAPTCHA 2 disabled on the paginated demo project (PID 555), cookie-free HTTP requests reached page two with a short answer. A valid 2,070-character answer triggered REDCap’s session-backed redirect and led to the return-code screen. The project’s module setting was restored after the test. The regression fixture checks that a successful CAPTCHA on a paginated survey adds no standalone link for pagination.
