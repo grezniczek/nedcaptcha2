@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.5
 
 - Added a project option for cookie-free CAPTCHA verification in HTTPS iframes. The form proof expires and is consumed on the first successful survey save.
 
