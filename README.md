@@ -21,7 +21,7 @@ When the module is enabled in a project and an instrument's first public survey 
 
 In longitudinal projects, the CAPTCHA applies to the public link for each eligible arm. Each link has its own challenge proof. Individual participant links remain under REDCap’s control.
 
-The module stores transient CAPTCHA state in the External Modules log and binds each challenge to the browser's REDCap survey session. Challenge proof expires 120 minutes after issuance; an hourly cron removes expired log entries. CAPTCHA responses are not saved to the project data unless the **Capture response** option is enabled.
+The module stores transient CAPTCHA state in the External Modules log. Challenge proof expires 120 minutes after issuance and an hourly cron removes expired log entries. CAPTCHA responses are saved to project data only when **Capture response** is enabled.
 
 ![Screenshot](images/nedcaptcha.png)
 
@@ -31,7 +31,7 @@ The custom challenge type can also be used as lightweight public-survey password
 
 - REDCap 15.5.0 or newer.
 - REDCap External Modules Framework 16 or newer.
-- Browser cookies that allow REDCap's survey session to persist across requests.
+- A persistent REDCap survey session or the **Allow iframe embedding** project option for public surveys embedded over HTTPS.
 - PHP GD with FreeType support for image rendering. If image rendering is unavailable, the module uses a plain-text math puzzle.
 
 ## Installation
@@ -47,10 +47,11 @@ There are no system-level settings besides the standard External Modules Framewo
 Project-level settings:
 
 - **Debug mode:** Available to super users. When enabled, nedCAPTCHA 2 prints diagnostic information to the browser console and includes the answer in math challenges for troubleshooting.
+- Enable **Allow iframe embedding** to verify CAPTCHAs in public surveys embedded over HTTPS when the browser blocks third-party cookies. Off by default. See [Embedded public surveys](#embedded-public-surveys).
 - **Allow solved CAPTCHA sessions:** When enabled, a browser that has solved the CAPTCHA may reuse that solved state for the same project's public survey without solving again in a new tab.
 - **Solved CAPTCHA session timeout:** Number of minutes a solved session remains valid. The default is 120 minutes. Use `0` for no configured timeout; sessions are still capped at 24 hours and expire after 2 hours without refresh.
 
-All CAPTCHA behavior is configured through the `@NEDCAPTCHA` action tag. In the Online Designer, click the `@NEDCAPTCHA` action tag on the field list to open the nedCAPTCHA Editor. Manual JSON editing is possible, but the editor is the recommended way to maintain settings. The JSON configuration format is described by [schema/nedcaptcha-action-tag.schema.json](schema/nedcaptcha-action-tag.schema.json).
+Configure the CAPTCHA challenge through the `@NEDCAPTCHA` action tag. In the Online Designer, click the `@NEDCAPTCHA` action tag on the field list to open the nedCAPTCHA Editor. Manual JSON editing is possible, but the editor is the recommended way to maintain settings. The JSON configuration format is described by [schema/nedcaptcha-action-tag.schema.json](schema/nedcaptcha-action-tag.schema.json).
 
 A bare `@NEDCAPTCHA` action tag uses the default math CAPTCHA on the survey and opens the editor with **Math Problem** selected.
 
@@ -218,6 +219,12 @@ For example:
 Create a REDCap project from the [demo project XML](example/Demo_nedCAPTCHA2.REDCap.xml), enable **nedCAPTCHA 2** in the project, and open the public survey link to try the default math CAPTCHA.
 
 The demo project also includes custom challenge-response pairs. To try them, click `@NEDCAPTCHA` on the `reg_field` field in the Online Designer, select **Custom Challenge/Response**, and click **Update**. Open the public survey link again to see a randomly selected challenge from the demo.
+
+## Embedded public surveys
+
+For a public survey embedded on another site, enable **Allow iframe embedding** in the project’s nedCAPTCHA 2 settings. The CAPTCHA form carries an expiring proof in its POST body. The module replaces the proof after verifying the answer and consumes the new proof on the first successful survey save. This allows verification when the browser blocks third-party cookies. Anyone who obtains a copy of the solved form proof can use it before it expires or is consumed. The option is off by default. Standalone forms use the REDCap survey session.
+
+Some REDCap operations, including native file uploads and recovery of temporarily buffered answers, require a survey session. The module offers an **Open survey in a new tab** link when it loses the CAPTCHA proof or when a single-page survey contains a file field and the REDCap session is unavailable. REDCap’s own redirect from the first survey page can also depend on a session, including on projects with nedCAPTCHA 2 disabled.
 
 ## Notes and Limitations
 
